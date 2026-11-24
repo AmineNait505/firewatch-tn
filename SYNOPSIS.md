@@ -9,8 +9,8 @@
 * **Taille du groupe :** 4 étudiants (périmètre enrichi : comparaison YOLOv8n vs YOLO11s, monitoring Prometheus avec détection de dérive, réentraînement Prefect, déploiement Canary)
 * **Membres de l'équipe :**
   1. **Étudiant 1 (Lead Data & DVC) :** Amine Nait Slimene — données, DVC, reproductibilité
-  2. **Étudiant 2 (Lead Serving & CI/CD) :** Themer Souli — FastAPI, Docker, GitHub Actions
-  3. **Étudiant 3 (Lead Modeling & MLflow) :** Haythem Aziza — entraînement YOLO, MLflow, ONNX
+  2. **Étudiant 2 (Lead Serving & CI/CD) :** Haythem Aziza — FastAPI, Docker, GitHub Actions
+  3. **Étudiant 3 (Lead Modeling & MLflow) :** Themer Souli — entraînement YOLO, MLflow, ONNX
   4. **Étudiant 4 (Lead Observabilité & SRE) :** Mohamed Aziz Ben Hssine — dérive, Prometheus, Prefect
 * **Lien vers le Dépôt GitHub :** https://github.com/AmineNait505/firewatch-tn
 
