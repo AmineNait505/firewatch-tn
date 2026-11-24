@@ -1,0 +1,35 @@
+# --- Data & models: versioned with DVC, never with Git ---
+# (DVC also writes its own data/.gitignore and models/.gitignore entries)
+*.pt
+*.onnx
+
+# --- MLflow / training outputs ---
+mlruns/
+mlartifacts/
+mlflow.db
+runs/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.pytest_cache/
+*.egg-info/
+
+# --- Node ---
+node_modules/
+frontend/dist/
+frontend/build/
+
+# --- DVC local config (credentials) ---
+.dvc/config.local
+.dvc/tmp
+.dvc/cache
+
+# --- OS / IDE ---
+.DS_Store
+.idea/
+.vscode/
+mlflow-data/

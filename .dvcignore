@@ -1,0 +1,3 @@
+# Ultralytics writes label cache files next to the labels during training:
+# ignore them so they do not change the hash of data/processed
+*.cache

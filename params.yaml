@@ -1,0 +1,17 @@
+prepare:
+  val_ratio: 0.10      # fraction of the official train split kept for validation
+  seed: 42
+
+train:
+  model: yolov8n.pt    # baseline; advanced run: yolo11s.pt
+  epochs: 50
+  imgsz: 640
+  batch: 16
+  patience: 15
+  device: ""           # "" = auto (GPU if available), "cpu", or "0"
+  experiment: firewatch-yolo
+
+evaluate:
+  conf: 0.25           # confidence threshold used for alerts
+  iou: 0.45            # NMS IoU threshold
+  export_half: false   # FP16 ONNX export (needs a GPU)
