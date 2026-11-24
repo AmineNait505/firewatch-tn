@@ -6,12 +6,13 @@
 
 * **Titre du Projet :** **FireWatch TN** — Détection précoce de fumée et de flammes en temps réel par YOLO pour la prévention des feux de forêt
 * **Axe choisi :** Axe 3 — Détection d'Objets en Temps Réel (YOLO)
-* **Taille du groupe :** [2 / 3] étudiants
+* **Taille du groupe :** 4 étudiants (périmètre enrichi : comparaison YOLOv8n vs YOLO11s, monitoring Prometheus avec détection de dérive, réentraînement Prefect, déploiement Canary)
 * **Membres de l'équipe :**
-  1. **Étudiant 1 (Lead Data & DVC) :** [Nom & Prénom] — Email : `...`
-  2. **Étudiant 2 (Lead Modeling & MLflow) :** [Nom & Prénom] — Email : `...`
-  3. **Étudiant 3 (Lead Serving & CI/CD) :** Amine Nait Slimene — Email : `...`
-* **Lien vers le Dépôt GitHub :** `https://github.com/[organisation]/firewatch-tn`
+  1. **Étudiant 1 (Lead Data & DVC) :** Amine Nait Slimene — données, DVC, reproductibilité
+  2. **Étudiant 2 (Lead Serving & CI/CD) :** Themer Souli — FastAPI, Docker, GitHub Actions
+  3. **Étudiant 3 (Lead Modeling & MLflow) :** Haythem Aziza — entraînement YOLO, MLflow, ONNX
+  4. **Étudiant 4 (Lead Observabilité & SRE) :** Mohamed Aziz Ben Hssine — dérive, Prometheus, Prefect
+* **Lien vers le Dépôt GitHub :** https://github.com/AmineNait505/firewatch-tn
 
 ---
 
@@ -45,7 +46,7 @@
 
 | Composant MLOps | Outil & Configuration retenue |
 |---|---|
-| **Versioning Données** | DVC (`data/raw` + checkpoints `.pt`) avec remote Google Drive, pipeline `dvc.yaml` (prepare → train → evaluate → export) |
+| **Versioning Données** | DVC (`data/raw` + checkpoints `.pt`) avec remote DagsHub, pipeline `dvc.yaml` (prepare → train → evaluate → export) |
 | **Tracking & Registry** | MLflow Tracking Server local (`http://127.0.0.1:5000`) : hyperparamètres, mAP, courbes PR, matrices de confusion ; Model Registry (*Staging* / *Production*) |
 | **Optimisation Modèle** | Export ONNX + inférence ONNX Runtime ; comparaison FP32 / FP16 / INT8 |
 | **Microservice Inférence** | API REST FastAPI asynchrone (`/health`, `/model/metadata`, `/predict`, `/predict/visualize`), Swagger sur `/docs` |
