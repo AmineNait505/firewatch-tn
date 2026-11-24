@@ -3,3 +3,4 @@
 ['remote "origin"']
     url = https://dagshub.com/AmineNait505/firewatch-tn.dvc
     auth = basic
+    jobs = 4
