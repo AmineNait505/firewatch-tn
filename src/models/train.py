@@ -95,6 +95,34 @@ def build_model(params: dict) -> YOLO:
     return YOLO(params["model"].replace(".pt", ".yaml"))
 
 
+def restore_checkpoint(backup: Path, save_dir: Path) -> bool:
+    """Bring back an interrupted training saved in `backup`. Return True if there is one."""
+    if not (backup / "last.pt").exists():
+        return False
+    (save_dir / "weights").mkdir(parents=True, exist_ok=True)
+    for name in ("last.pt", "best.pt"):
+        if (backup / name).exists():
+            shutil.copy2(backup / name, save_dir / "weights" / name)
+    if (backup / "results.csv").exists():
+        shutil.copy2(backup / "results.csv", save_dir / "results.csv")
+    return True
+
+
+def backup_callback(backup: Path):
+    """After each epoch, copy the training state to `backup` (e.g. a Google Drive folder)."""
+
+    def on_model_save(trainer) -> None:
+        backup.mkdir(parents=True, exist_ok=True)
+        for src in (trainer.best, trainer.csv, trainer.last):
+            if Path(src).exists():
+                # Write then rename: a disconnection never leaves a half-written checkpoint.
+                tmp = backup / f"{Path(src).name}.tmp"
+                shutil.copy2(src, tmp)
+                tmp.replace(backup / Path(src).name)
+
+    return on_model_save
+
+
 def train_run(params: dict, run_name: str, tags: dict | None = None) -> tuple[Path, dict]:
     """Train one configuration in one MLflow run. Return (best.pt, report)."""
     settings.update({"mlflow": False})  # we log to MLflow ourselves (no duplicate runs)
@@ -107,19 +135,31 @@ def train_run(params: dict, run_name: str, tags: dict | None = None) -> tuple[Pa
         mlflow.log_params({**logged, "dataset_md5": dataset_version()})
         mlflow.set_tags({"stage": "train", **(tags or {})})
 
-        model = build_model(params)
-        model.train(
-            data=data_yaml,
-            device=params["device"] or None,
-            project=str(Path("runs").resolve()),
-            name=run_name,
-            exist_ok=True,
-            deterministic=True,
-            verbose=False,
-            pretrained=params["pretrained"],
-            freeze=params["freeze"] or None,
-            **{k: params[k] for k in TRAIN_KEYS},
+        # CHECKPOINT_DIR is optional: with it, an interrupted training continues where it stopped.
+        save_dir = Path("runs").resolve() / run_name
+        backup = (
+            Path(os.environ["CHECKPOINT_DIR"]) / run_name if os.getenv("CHECKPOINT_DIR") else None
         )
+        resumed = backup is not None and restore_checkpoint(backup, save_dir)
+        mlflow.set_tag("resumed", resumed)
+        model = YOLO(str(save_dir / "weights" / "last.pt")) if resumed else build_model(params)
+        if backup is not None:
+            model.add_callback("on_model_save", backup_callback(backup))
+        if resumed:
+            model.train(resume=True, data=data_yaml, device=params["device"] or None)
+        else:
+            model.train(
+                data=data_yaml,
+                device=params["device"] or None,
+                project=str(save_dir.parent),
+                name=run_name,
+                exist_ok=True,
+                deterministic=True,
+                verbose=False,
+                pretrained=params["pretrained"],
+                freeze=params["freeze"] or None,
+                **{k: params[k] for k in TRAIN_KEYS},
+            )
 
         save_dir = Path(model.trainer.save_dir)
         log_epoch_metrics(save_dir / "results.csv")
