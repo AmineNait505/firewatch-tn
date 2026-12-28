@@ -5,8 +5,8 @@ Usage:
     MLFLOW_TRACKING_URI=http://127.0.0.1:5000 python -m src.models.train
 
 Logged to MLflow:
-    params    : model, epochs, imgsz, batch, patience, dataset version (DVC hash)
-    metrics   : precision, recall, mAP50, mAP50-95 and losses, per epoch
+    params    : every key of params.yaml -> train, plus the dataset version (DVC hash)
+    metrics   : losses and mAP per epoch, then best_* = scores of best.pt on VAL
     artifacts : best.pt, results.csv, training curves, confusion matrix, PR curve
 """
 
@@ -27,10 +27,34 @@ from src.utils.paths import load_params, runtime_data_yaml
 MODELS_DIR = Path("models")
 REPORT_FILE = Path("reports/train_run.json")
 DEFAULT_TRACKING_URI = "sqlite:///mlflow.db"  # local DB-backed store: enables the Model Registry
+TRAIN_KEYS = (
+    "epochs",
+    "imgsz",
+    "batch",
+    "patience",
+    "seed",
+    "mosaic",
+    "hsv_h",
+    "hsv_s",
+    "hsv_v",
+)
+PLOTS = (
+    "results.csv",
+    "results.png",
+    "confusion_matrix.png",
+    "confusion_matrix_normalized.png",
+    "BoxPR_curve.png",
+    "BoxF1_curve.png",
+)
 
 
 def dataset_version() -> str:
-    """Return the DVC hash of data/raw, so each run is linked to its data version."""
+    """Return the DVC hash of data/raw, so each run is linked to its data version.
+
+    DATASET_VERSION overrides it when data/raw is not the DVC copy (e.g. full D-Fire on Kaggle).
+    """
+    if os.getenv("DATASET_VERSION"):
+        return os.environ["DATASET_VERSION"]
     dvc_file = Path("data/raw.dvc")
     if not dvc_file.exists():
         return "untracked"
@@ -64,77 +88,67 @@ def log_epoch_metrics(results_csv: Path) -> dict:
     return last
 
 
-def main() -> None:
-    params = load_params("train")
-    settings.update({"mlflow": False})  # we log to MLflow ourselves (no duplicate runs)
+def build_model(params: dict) -> YOLO:
+    """COCO weights (transfer learning), or the same architecture with random weights."""
+    if params["pretrained"]:
+        return YOLO(params["model"])
+    return YOLO(params["model"].replace(".pt", ".yaml"))
 
+
+def train_run(params: dict, run_name: str, tags: dict | None = None) -> tuple[Path, dict]:
+    """Train one configuration in one MLflow run. Return (best.pt, report)."""
+    settings.update({"mlflow": False})  # we log to MLflow ourselves (no duplicate runs)
     mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", DEFAULT_TRACKING_URI))
     mlflow.set_experiment(params["experiment"])
-
-    data_yaml = runtime_data_yaml()
-    run_name = f"{Path(params['model']).stem}-e{params['epochs']}-{params['imgsz']}"
+    data_yaml = runtime_data_yaml(params["fraction"], params["seed"])
 
     with mlflow.start_run(run_name=run_name) as run:
-        mlflow.log_params(
-            {
-                "model": params["model"],
-                "epochs": params["epochs"],
-                "imgsz": params["imgsz"],
-                "batch": params["batch"],
-                "patience": params["patience"],
-                "dataset_md5": dataset_version(),
-            }
-        )
-        mlflow.set_tag("stage", "train")
+        logged = {k: v for k, v in params.items() if k not in ("device", "experiment")}
+        mlflow.log_params({**logged, "dataset_md5": dataset_version()})
+        mlflow.set_tags({"stage": "train", **(tags or {})})
 
-        model = YOLO(params["model"])
+        model = build_model(params)
         model.train(
             data=data_yaml,
-            epochs=params["epochs"],
-            imgsz=params["imgsz"],
-            batch=params["batch"],
-            patience=params["patience"],
             device=params["device"] or None,
             project=str(Path("runs").resolve()),
             name=run_name,
             exist_ok=True,
-            seed=42,
             deterministic=True,
             verbose=False,
+            pretrained=params["pretrained"],
+            freeze=params["freeze"] or None,
+            **{k: params[k] for k in TRAIN_KEYS},
         )
 
         save_dir = Path(model.trainer.save_dir)
-        final_metrics = log_epoch_metrics(save_dir / "results.csv")
+        log_epoch_metrics(save_dir / "results.csv")
+        # Ultralytics re-validates best.pt at the end: these are the scores of the saved
+        # weights, not those of the last epoch.
+        best_metrics = {clean_metric_name(k): float(v) for k, v in model.trainer.metrics.items()}
+        mlflow.log_metrics({f"best_{k}": v for k, v in best_metrics.items()})
 
-        for artifact in [
-            "results.csv",
-            "results.png",
-            "confusion_matrix.png",
-            "BoxPR_curve.png",
-            "BoxF1_curve.png",
-            "PR_curve.png",
-            "F1_curve.png",
-        ]:
+        for artifact in PLOTS:
             if (save_dir / artifact).exists():
                 mlflow.log_artifact(str(save_dir / artifact), artifact_path="plots")
-
         best = save_dir / "weights" / "best.pt"
-        MODELS_DIR.mkdir(exist_ok=True)
-        shutil.copy2(best, MODELS_DIR / "best.pt")
-        mlflow.log_artifact(str(MODELS_DIR / "best.pt"), artifact_path="weights")
+        mlflow.log_artifact(str(best), artifact_path="weights")
 
-        report = {
-            "run_id": run.info.run_id,
-            "run_name": run_name,
-            "model": params["model"],
-            "mAP50": final_metrics.get("mAP50"),
-            "mAP50-95": final_metrics.get("mAP50-95"),
-            "precision": final_metrics.get("precision"),
-            "recall": final_metrics.get("recall"),
-        }
-        REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        REPORT_FILE.write_text(json.dumps(report, indent=2), encoding="utf-8")
-        print(json.dumps(report, indent=2))
+    report = {"run_id": run.info.run_id, "run_name": run_name, "model": params["model"]}
+    report.update({k: best_metrics.get(k) for k in ("mAP50", "mAP50-95", "precision", "recall")})
+    return best, report
+
+
+def main() -> None:
+    params = load_params("train")
+    run_name = f"{Path(params['model']).stem}-e{params['epochs']}-{params['imgsz']}"
+    best, report = train_run(params, run_name)
+
+    MODELS_DIR.mkdir(exist_ok=True)
+    shutil.copy2(best, MODELS_DIR / "best.pt")
+    REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    REPORT_FILE.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

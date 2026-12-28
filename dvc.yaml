@@ -17,6 +17,7 @@ stages:
     deps:
       - data/processed
       - src/models/train.py
+      - src/utils/paths.py
     params:
       - train
     outs:
@@ -31,12 +32,29 @@ stages:
       - models/best.pt
       - data/processed
       - src/models/evaluate.py
+      - src/models/metrics.py
     params:
       - evaluate
+      - train.imgsz
     outs:
       - models/best.onnx
       - models/metadata.json:
           cache: false
     metrics:
       - reports/metrics.json:
+          cache: false
+
+  quantize:
+    cmd: python -m src.models.quantize
+    deps:
+      - models/best.onnx
+      - data/processed
+      - src/models/quantize.py
+    params:
+      - quantize
+    outs:
+      - models/best_fp16.onnx
+      - models/best_int8.onnx
+    metrics:
+      - reports/quantization.json:
           cache: false

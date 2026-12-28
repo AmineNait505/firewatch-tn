@@ -37,5 +37,9 @@ jobs:
       - name: Lint training code
         run: |
           pip install flake8 black
-          flake8 src
-          black --check src
+          flake8 src tests
+          black --check src tests
+      - name: Unit tests of the data and metrics code
+        run: |
+          pip install pytest numpy pyyaml
+          python -m pytest tests -v

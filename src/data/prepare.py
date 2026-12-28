@@ -89,7 +89,12 @@ def write_split(name: str, images: list[Path], stats: dict) -> None:
 
 def main() -> None:
     params = load_params()
-    train_imgs = find_split_images(RAW_DIR, "train")
+    # Some D-Fire copies (e.g. Kaggle) already split the official train set into train + val:
+    # merge both, then carve our own seeded validation set.
+    train_imgs = sorted(
+        find_split_images(RAW_DIR, "train") + find_split_images(RAW_DIR, "val"),
+        key=lambda p: p.name,
+    )
     test_imgs = find_split_images(RAW_DIR, "test")
     if not train_imgs or not test_imgs:
         raise SystemExit(

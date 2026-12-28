@@ -24,6 +24,7 @@ import onnx
 import onnxruntime as ort
 from ultralytics import YOLO, settings
 
+from src.models.metrics import alert_metrics, choose_threshold
 from src.utils.paths import PROCESSED_DIR, load_params, runtime_data_yaml
 
 MODELS_DIR = Path("models")
@@ -33,19 +34,32 @@ REGISTERED_NAME = "firewatch-yolo"
 DEFAULT_TRACKING_URI = "sqlite:///mlflow.db"
 
 
-def false_alarm_rate(model: YOLO, conf: float, iou: float, imgsz: int) -> tuple[float, int]:
-    """Share of test images WITHOUT fire/smoke on which the model still raises an alert."""
-    test_images = sorted((PROCESSED_DIR / "test" / "images").iterdir())
-    labels_dir = PROCESSED_DIR / "test" / "labels"
-    negatives = [p for p in test_images if not (labels_dir / f"{p.stem}.txt").exists()]
-    if not negatives:
-        return 0.0, 0
-    alarms = 0
-    for start in range(0, len(negatives), 32):
-        batch = [str(p) for p in negatives[start : start + 32]]
-        for result in model.predict(batch, conf=conf, iou=iou, imgsz=imgsz, verbose=False):
-            alarms += int(len(result.boxes) > 0)
-    return alarms / len(negatives), len(negatives)
+def image_scores(model: YOLO, split: str, iou: float, imgsz: int) -> dict[str, np.ndarray]:
+    """Best score per image, grouped by what the image really contains.
+
+    negative / positive use the best score over all classes; smoke / fire use the best
+    score of that class, on the images that contain it.
+    """
+    names = {int(k): v for k, v in model.names.items()}
+    images = sorted((PROCESSED_DIR / split / "images").iterdir())
+    labels_dir = PROCESSED_DIR / split / "labels"
+    groups: dict[str, list[float]] = {"negative": [], "positive": [], "smoke": [], "fire": []}
+    for start in range(0, len(images), 32):
+        batch = images[start : start + 32]
+        results = model.predict(
+            [str(p) for p in batch], conf=0.01, iou=iou, imgsz=imgsz, rect=False, verbose=False
+        )
+        for path, result in zip(batch, results):
+            label = labels_dir / f"{path.stem}.txt"
+            lines = label.read_text(encoding="utf-8").splitlines() if label.exists() else []
+            present = {names[int(line.split()[0])] for line in lines if line.strip()}
+            best = {name: 0.0 for name in names.values()}
+            for cls, conf in zip(result.boxes.cls.tolist(), result.boxes.conf.tolist()):
+                best[names[int(cls)]] = max(best[names[int(cls)]], conf)
+            groups["positive" if present else "negative"].append(max(best.values()))
+            for name in present:
+                groups[name].append(best[name])
+    return {k: np.array(v) for k, v in groups.items()}
 
 
 def onnx_latency_ms(onnx_path: Path, imgsz: int, runs: int = 20) -> float:
@@ -86,8 +100,15 @@ def main() -> None:
     per_class_ap50 = {
         names[int(c)]: float(val.box.ap50[i]) for i, c in enumerate(val.box.ap_class_index)
     }
-    # 2. Operational metric: alerts raised on scenes without fire
-    far, n_neg = false_alarm_rate(model, eval_params["conf"], eval_params["iou"], imgsz)
+    per_class_recall = {
+        names[int(c)]: float(val.box.r[i]) for i, c in enumerate(val.box.ap_class_index)
+    }
+
+    # 2. Operational metrics: the threshold is chosen on VAL, then applied once to TEST
+    iou = eval_params["iou"]
+    val_scores = image_scores(model, "val", iou, imgsz)
+    threshold = choose_threshold(val_scores["negative"], eval_params["max_false_alarm_rate"])
+    test_scores = image_scores(model, "test", iou, imgsz)
 
     # 3. ONNX export + latency
     exported = Path(
@@ -97,7 +118,7 @@ def main() -> None:
             half=eval_params["export_half"],
             dynamic=False,
             simplify=False,
-            opset=12,
+            opset=17,  # INT8 per-channel quantization needs opset >= 13
         )
     )
     onnx_path = MODELS_DIR / "best.onnx"
@@ -110,8 +131,10 @@ def main() -> None:
         "precision": float(val.box.mp),
         "recall": float(val.box.mr),
         "ap50_per_class": per_class_ap50,
-        "false_alarm_rate": far,
-        "negative_test_images": n_neg,
+        "recall_per_class": per_class_recall,
+        "conf_threshold": threshold,
+        **alert_metrics(test_scores, threshold),
+        "negative_test_images": len(test_scores["negative"]),
         "onnx_cpu_latency_ms": latency,
     }
     METRICS_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -124,9 +147,9 @@ def main() -> None:
         "version": (run_id or "local")[:8],
         "classes": names,
         "input_size": imgsz,
-        "conf_threshold": eval_params["conf"],
+        "conf_threshold": threshold,
         "iou_threshold": eval_params["iou"],
-        "metrics": {k: v for k, v in metrics.items() if k != "ap50_per_class"},
+        "metrics": {k: v for k, v in metrics.items() if isinstance(v, (int, float))},
         "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     (MODELS_DIR / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
@@ -137,6 +160,7 @@ def main() -> None:
     with mlflow.start_run(run_id=run_id):
         flat = {f"test_{k}": v for k, v in metrics.items() if isinstance(v, (int, float))}
         flat.update({f"test_ap50_{k}": v for k, v in per_class_ap50.items()})
+        flat.update({f"test_recall_{k}": v for k, v in per_class_recall.items()})
         mlflow.log_metrics(flat)
         mlflow.log_artifact(str(METRICS_FILE), artifact_path="reports")
         mlflow.log_artifact(str(MODELS_DIR / "metadata.json"), artifact_path="reports")

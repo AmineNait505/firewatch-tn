@@ -10,8 +10,33 @@ train:
   patience: 15
   device: ""           # "" = auto (GPU if available), "cpu", or "0"
   experiment: firewatch-yolo
+  seed: 42
+  fraction: 1.0        # share of the train split used (seeded random subset)
+  pretrained: true     # true = transfer learning from COCO, false = random weights
+  freeze: 0            # number of first layers kept frozen (0 = fine-tune everything)
+  mosaic: 1.0          # probability of mosaic augmentation
+  hsv_h: 0.015         # colour augmentation: hue, saturation, brightness
+  hsv_s: 0.7
+  hsv_v: 0.4
 
 evaluate:
-  conf: 0.25           # confidence threshold used for alerts
+  max_false_alarm_rate: 0.05  # the alert threshold is chosen on VAL to respect this limit
   iou: 0.45            # NMS IoU threshold
   export_half: false   # FP16 ONNX export (needs a GPU)
+
+quantize:
+  calibration_images: 100  # train images used to calibrate INT8
+  max_images: 500          # val images used to compare FP32 / FP16 / INT8
+
+# Ablation study: every run starts from `train` + `base`, then changes only the listed keys.
+ablation:
+  base: {model: yolo11s.pt, epochs: 30, patience: 30, fraction: 0.4}
+  runs:
+    yolov8n: {model: yolov8n.pt}        # architecture / size comparison
+    yolo11n: {model: yolo11n.pt}
+    yolo11s: {}                         # reference of the ablations below
+    yolo11s-scratch: {pretrained: false}            # without transfer learning
+    yolo11s-frozen: {freeze: 11}                    # frozen backbone, only neck + head learn
+    yolo11s-no-mosaic: {mosaic: 0.0}
+    yolo11s-no-color: {hsv_h: 0.0, hsv_s: 0.0, hsv_v: 0.0}
+    yolo11s-320: {imgsz: 320}                       # effect of input resolution
