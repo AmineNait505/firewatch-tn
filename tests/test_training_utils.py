@@ -91,3 +91,29 @@ def test_ablation_runs_are_valid():
         assert sum(runs[name][k] != reference[k] for k in reference) == 1
     with pytest.raises(SystemExit):
         build_runs(params["train"], {"base": {}, "runs": {"typo": {"mosaics": 0}}})
+
+
+def test_promotion_gate_refuses_any_regression():
+    pytest.importorskip("prefect")
+    pytest.importorskip("ultralytics")
+    from src.flows.retrain import is_promotable
+
+    production = {"mAP50": 0.75, "smoke_image_recall": 0.95, "false_alarm_rate": 0.04}
+
+    def gate(**changes) -> bool:
+        return is_promotable({**production, **changes}, production, 0.0, 0.05)
+
+    assert gate(mAP50=0.76)
+    assert not gate(mAP50=0.80, smoke_image_recall=0.90)
+    assert not gate(mAP50=0.80, smoke_image_recall=1.0, false_alarm_rate=1.0)
+
+
+def test_drift_scenarios_keep_the_image_size():
+    from PIL import Image
+
+    from src.monitoring.simulate import SCENARIOS
+
+    image = Image.new("RGB", (64, 48), (120, 130, 140))
+    for transform in SCENARIOS.values():
+        assert transform(image).size == image.size
+    assert SCENARIOS["night"](image).getpixel((0, 0)) < image.getpixel((0, 0))

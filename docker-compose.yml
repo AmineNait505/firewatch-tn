@@ -5,13 +5,13 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./models:/models:ro          # best.onnx + metadata.json (pulled with `dvc pull`)
+      - ./models/production:/models:ro   # model + drift reference (`dvc pull models/production`)
     environment:
       - CORS_ORIGINS=http://localhost:5173,http://localhost:3000
     restart: unless-stopped
 
   mlflow:
-    image: ghcr.io/mlflow/mlflow:latest   # pin to the same version as `pip show mlflow`
+    image: ghcr.io/mlflow/mlflow:v3.18.0   # same version as `pip show mlflow`
     container_name: firewatch-mlflow
     command: >
       mlflow server --host 0.0.0.0 --port 5000
@@ -22,10 +22,23 @@ services:
     volumes:
       - ./mlflow-data:/mlflow
 
-  # frontend (Jalon 4): React app served by nginx
-  # frontend:
-  #   build: ./frontend
-  #   ports:
-  #     - "5173:80"
-  #   depends_on:
-  #     - backend
+  prometheus:
+    image: prom/prometheus:v3.1.0      # http://localhost:9090/alerts
+    container_name: firewatch-prometheus
+    volumes:
+      - ./monitoring:/etc/prometheus:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend                  # React app served by nginx, which forwards /api to backend
+    container_name: firewatch-frontend
+    ports:
+      - "5173:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped

@@ -1,10 +1,21 @@
-# Frontend (Jalon 4)
+# Frontend FireWatch TN
 
-React + Vite + TailwindCSS. Planned components:
-- `Dropzone`: drag & drop upload
-- `Gallery`: preloaded example images (fire, smoke, negative scenes)
-- `Webcam`: continuous capture sent to `/predict`
-- `BoundingBoxCanvas`: smoke / fire boxes drawn in distinct colours
-- `LatencyBadge`: client-side vs server-side time (`total_ms`, `inference_ms`)
+React + Vite + TailwindCSS. Le navigateur appelle `/api/...`, que Vite (développement) ou nginx
+(Docker) redirige vers FastAPI.
 
-Create it with: `npm create vite@latest . -- --template react`
+```bash
+dvc pull frontend/public/examples.dvc   # images de la galerie (depuis la racine du dépôt)
+npm install
+npm run dev      # http://localhost:5173, avec l'API lancée sur le port 8000
+npm run lint && npm test
+```
+
+| Fichier | Rôle |
+|---|---|
+| `src/App.jsx` | État de la page : image, webcam, seuil, résultat |
+| `src/services/api.js` | Appels à l'API et mesure de la latence côté client |
+| `src/components/Dropzone.jsx`, `FilePicker.jsx` | Glisser-déposer et choix d'un fichier |
+| `src/components/Gallery.jsx` | Images d'exemple (test D-Fire) analysées en 1 clic |
+| `src/components/Webcam.jsx` | Inférence continue sur la webcam |
+| `src/components/BoundingBoxCanvas.jsx` | Image et boîtes dessinées par classe |
+| `src/components/ResultPanel.jsx` | Verdict, barres de confiance, latences |

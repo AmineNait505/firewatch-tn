@@ -14,16 +14,19 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import onnxruntime as ort
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from PIL import Image, ImageDraw, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.inference import FireDetector, RawDetection
+from app.monitoring import DriftMonitor, Metrics, image_stats
 from app.schemas import (
     BoundingBox,
     Detection,
+    DriftReport,
     ErrorResponse,
     HealthResponse,
     ModelMetadata,
@@ -34,6 +37,9 @@ logger = logging.getLogger("firewatch")
 
 MODEL_PATH = Path(os.getenv("MODEL_PATH", "../models/best.onnx"))
 METADATA_PATH = Path(os.getenv("METADATA_PATH", "../models/metadata.json"))
+DRIFT_REFERENCE_PATH = Path(
+    os.getenv("DRIFT_REFERENCE_PATH", str(METADATA_PATH.with_name("drift_reference.json")))
+)
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
 CLASS_COLORS = {"smoke": (120, 144, 156), "fire": (244, 81, 30)}
 
@@ -41,6 +47,8 @@ CLASS_COLORS = {"smoke": (120, 144, 156), "fire": (244, 81, 30)}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.detector = None
+    app.state.metrics = Metrics()
+    app.state.drift = DriftMonitor.from_file(DRIFT_REFERENCE_PATH)
     if MODEL_PATH.exists():
         app.state.detector = FireDetector(MODEL_PATH, METADATA_PATH)
         logger.info("Model loaded from %s", MODEL_PATH)
@@ -65,6 +73,16 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def count_requests(request: Request, call_next):
+    response = await call_next(request)
+    route = request.scope.get("route")  # the route, not the raw URL: a bounded set of labels
+    path = getattr(route, "path", "unknown")
+    if path != "/metrics":
+        app.state.metrics.requests.labels(path, str(response.status_code)).inc()
+    return response
+
+
 def get_detector() -> FireDetector:
     detector = app.state.detector
     if detector is None:
@@ -85,7 +103,24 @@ async def read_image(file: UploadFile) -> Image.Image:
         image.load()
     except (UnidentifiedImageError, OSError):
         raise HTTPException(status_code=400, detail="File is not a valid image")
-    return image.convert("RGB")
+    # Phones store the rotation in EXIF: apply it, as browsers do, so that boxes match the display.
+    return ImageOps.exif_transpose(image).convert("RGB")
+
+
+async def analyse(
+    detector: FireDetector, image: Image.Image, conf: float | None
+) -> tuple[list[RawDetection], float]:
+    """Run the model, then record the result in the metrics and in the drift window."""
+    raw, inference_ms = await run_in_threadpool(detector.predict, image, conf)
+    names = [detector.class_names.get(d.class_id, str(d.class_id)) for d in raw]
+    app.state.metrics.record_prediction(names, inference_ms)
+    # Above the default threshold, weaker detections are hidden: not comparable with the reference.
+    limit = detector.conf_threshold
+    if app.state.drift is not None and (conf is None or conf <= limit):
+        stats = await run_in_threadpool(image_stats, image)
+        stats["confidence"] = max((d.confidence for d in raw if d.confidence >= limit), default=0.0)
+        app.state.drift.add(stats)
+    return raw, inference_ms
 
 
 def to_schema(det: RawDetection, names: dict[int, str]) -> Detection:
@@ -113,6 +148,28 @@ async def health() -> HealthResponse:
     )
 
 
+@app.get("/drift", response_model=DriftReport, responses=ERRORS, tags=["monitoring"])
+async def drift() -> DriftReport:
+    if app.state.drift is None:
+        raise HTTPException(status_code=503, detail="No drift reference loaded")
+    return DriftReport(**app.state.drift.report())
+
+
+@app.get("/metrics", response_class=Response, tags=["monitoring"])
+async def metrics() -> Response:
+    """Prometheus scrapes this endpoint every few seconds."""
+    m, detector = app.state.metrics, app.state.detector
+    m.model_loaded.set(detector is not None)
+    if detector is not None:
+        meta = detector.metadata
+        m.model_info.labels(
+            str(meta.get("version", "unknown")), str(meta.get("architecture", "unknown"))
+        ).set(1)
+    if app.state.drift is not None:
+        m.update_drift(app.state.drift.report())
+    return Response(generate_latest(m.registry), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.get("/model/metadata", response_model=ModelMetadata, responses=ERRORS, tags=["model"])
 async def model_metadata(detector: FireDetector = Depends(get_detector)) -> ModelMetadata:
     meta = detector.metadata
@@ -137,7 +194,7 @@ async def predict(
 ) -> PredictionResponse:
     start = time.perf_counter()
     image = await read_image(file)
-    raw, inference_ms = await run_in_threadpool(detector.predict, image, conf)
+    raw, inference_ms = await analyse(detector, image, conf)
     detections = [to_schema(d, detector.class_names) for d in raw]
     return PredictionResponse(
         alert=len(detections) > 0,
@@ -164,7 +221,7 @@ async def predict_visualize(
 ) -> StreamingResponse:
     start = time.perf_counter()
     image = await read_image(file)
-    raw, inference_ms = await run_in_threadpool(detector.predict, image, conf)
+    raw, inference_ms = await analyse(detector, image, conf)
     draw = ImageDraw.Draw(image)
     width = max(2, image.width // 250)
     for det in raw:

@@ -56,3 +56,21 @@ class ModelMetadata(StrictModel):
 
 class ErrorResponse(StrictModel):
     detail: str
+
+
+class FeatureDrift(StrictModel):
+    psi: float = Field(..., description="Population Stability Index, >= 0.20 = significant")
+    ks_pvalue: float = Field(..., ge=0, le=1, description="Kolmogorov-Smirnov p-value")
+    reference_mean: float
+    current_mean: float
+    drifted: bool = Field(..., description="KS p-value below 0.05")
+
+
+class DriftReport(StrictModel):
+    ready: bool = Field(..., description="False until enough images have been analysed")
+    samples: int = Field(..., ge=0)
+    min_samples: int
+    drift_share: float = Field(..., ge=0, le=1, description="Share of drifted features")
+    drift_share_threshold: float
+    drift_detected: bool
+    features: dict[str, FeatureDrift]

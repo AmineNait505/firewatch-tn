@@ -1,0 +1,9 @@
+{
+  "run_id": "d30a6c4aaa904d47ba958bb7ba8164ec",
+  "run_name": "yolov8n-e5-320",
+  "model": "yolov8n.pt",
+  "mAP50": 0.24925,
+  "mAP50-95": 0.10317,
+  "precision": 0.40998,
+  "recall": 0.29113
+}

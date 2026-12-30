@@ -1,3 +1,6 @@
+metrics:
+  - reports/final/metrics.json
+
 stages:
   prepare:
     cmd: python -m src.data.prepare

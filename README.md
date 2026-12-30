@@ -84,9 +84,16 @@ pytest -v
 
 ### 5. Docker
 ```bash
-dvc pull models/best.onnx        # le modèle doit être présent dans models/
-docker-compose up --build        # API :8000, MLflow :5000
+dvc pull models/production.dvc frontend/public/examples.dvc   # modèle + images de la galerie
+docker-compose up --build        # site :5173, API :8000, MLflow :5000, Prometheus :9090
 ```
+
+### 6. Dérive et réentraînement
+```bash
+python -m src.monitoring.simulate night      # images de nuit : l'alerte DataDrift se déclenche
+python -m src.flows.retrain --smoke-test     # flow Prefect (entraînement minuscule, sur CPU)
+```
+Voir `docs/GUIDE_DEMO_MLOPS.md`.
 
 ## Entraîner sur Google Colab (GPU gratuit)
 ```python
@@ -107,13 +114,13 @@ docker-compose up --build        # API :8000, MLflow :5000
 | Structure du dépôt conforme au guide | ✅ |
 | DVC : données + pipeline `dvc.yaml` | ✅ (à exécuter sur le dataset complet) |
 | Split train/val/test sans fuite de données | ✅ |
-| Entraînement YOLO + tracking MLflow | ✅ code testé, baseline complète à lancer sur GPU |
+| Entraînement YOLO + tracking MLflow | ✅ modèle final YOLO11s : mAP50 0,773 sur le test |
 | Évaluation test + taux de fausses alertes + export ONNX + Model Registry | ✅ code testé |
 | API FastAPI (4 endpoints, Pydantic, erreurs 400/503) | ✅ |
-| Tests Pytest (14 tests) | ✅ |
+| Tests Pytest (API et dérive : 24, données et métriques : 8) | ✅ |
 | CI GitHub Actions (lint + tests + build Docker) | ✅ |
-| Dockerfile multi-stage + docker-compose | ✅ (frontend à ajouter) |
+| Dockerfiles multi-stage + docker-compose (API, site, MLflow) | ✅ |
 | Comparaison YOLOv8n vs YOLO11s | ⏳ Jalon 2 |
-| Frontend React (upload, galerie, webcam, boîtes, latence) | ⏳ Jalon 4 |
-| Simulation de dérive, Prometheus, Prefect | ⏳ Jalon 4 |
+| Frontend React (upload, galerie, webcam, boîtes, latence) | ✅ |
+| Simulation de dérive, Prometheus, Prefect | ✅ (déploiement Canary et CML : à faire) |
 | Rapport LaTeX | ⏳ Final |

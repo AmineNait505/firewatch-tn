@@ -1,0 +1,21 @@
+{
+  "mAP50": 0.7731961588217058,
+  "mAP50-95": 0.4379079586296191,
+  "precision": 0.7593249322106483,
+  "recall": 0.7167544259025831,
+  "ap50_per_class": {
+    "smoke": 0.82636584134529,
+    "fire": 0.7200264762981214
+  },
+  "recall_per_class": {
+    "smoke": 0.7754218952834271,
+    "fire": 0.6580869565217391
+  },
+  "conf_threshold": 0.15,
+  "false_alarm_rate": 0.04339152119700748,
+  "fire_event_detection_rate": 0.9665362885701869,
+  "smoke_image_recall": 0.9567515617491591,
+  "fire_image_recall": 0.9659192825112107,
+  "negative_test_images": 2005,
+  "onnx_cpu_latency_ms": 390.00116000033813
+}

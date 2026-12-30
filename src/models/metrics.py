@@ -13,17 +13,12 @@ THRESHOLDS = np.round(np.arange(0.01, 0.96, 0.01), 2)
 
 
 def alert_rate(scores: np.ndarray, threshold: float) -> float:
-    """Share of images whose best score reaches the threshold (0.0 when there is no image)."""
     scores = np.asarray(scores, dtype=float)
     return float((scores >= threshold).mean()) if scores.size else 0.0
 
 
 def choose_threshold(negative_scores: np.ndarray, max_false_alarm_rate: float) -> float:
-    """Lowest threshold whose false-alarm rate respects the limit.
 
-    A lower threshold always detects at least as many fires, so the lowest acceptable one
-    gives the best detection rate. Call it on VAL scores only, never on TEST.
-    """
     for threshold in THRESHOLDS:
         if alert_rate(negative_scores, threshold) <= max_false_alarm_rate:
             return float(threshold)
@@ -31,7 +26,6 @@ def choose_threshold(negative_scores: np.ndarray, max_false_alarm_rate: float) -
 
 
 def alert_metrics(scores: dict[str, np.ndarray], threshold: float) -> dict[str, float]:
-    """`scores` holds the best score per image for: negative, positive, smoke and fire images."""
     return {
         "false_alarm_rate": alert_rate(scores["negative"], threshold),
         "fire_event_detection_rate": alert_rate(scores["positive"], threshold),

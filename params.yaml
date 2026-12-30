@@ -3,8 +3,8 @@ prepare:
   seed: 42
 
 train:
-  model: yolov8n.pt    # baseline; advanced run: yolo11s.pt
-  epochs: 50
+  model: yolo11s.pt    # final model; baseline: yolov8n.pt
+  epochs: 30
   imgsz: 640
   batch: 16
   patience: 15
@@ -40,3 +40,19 @@ ablation:
     yolo11s-no-mosaic: {mosaic: 0.0}
     yolo11s-no-color: {hsv_h: 0.0, hsv_s: 0.0, hsv_v: 0.0}
     yolo11s-320: {imgsz: 320}                       # effect of input resolution
+
+# Data drift: the API compares its last `window` images with a reference sample.
+monitoring:
+  window: 100
+  min_samples: 50
+  psi_threshold: 0.20
+  ks_alpha: 0.05
+  drift_share_threshold: 0.30   # above it, the retraining flow starts
+  reference_images: 500
+  seed: 42
+
+# Changes applied to `train` when drift triggers a retraining (stronger light augmentation).
+retrain:
+  overrides: {hsv_v: 0.7, hsv_s: 0.8}
+  smoke_test: {model: yolov8n.pt, epochs: 1, imgsz: 320, fraction: 0.2}  # laptop demo, CPU
+  max_regression: 0.0           # allowed loss of mAP50 / smoke recall before promotion

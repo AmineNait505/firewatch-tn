@@ -1,10 +1,3 @@
-"""ONNX Runtime wrapper for the exported YOLO fire/smoke detector.
-
-Pipeline: letterbox resize -> normalise to [0, 1] -> ONNX forward pass
-          -> decode YOLOv8/11 output (1, 4 + n_classes, n_anchors)
-          -> confidence filter -> per-class NMS -> boxes rescaled to the original image.
-"""
-
 from __future__ import annotations
 
 import json
@@ -25,7 +18,6 @@ class RawDetection:
 
 
 def letterbox(image: Image.Image, size: int) -> tuple[np.ndarray, float, tuple[int, int]]:
-    """Resize keeping the aspect ratio and pad to size x size (grey, like Ultralytics)."""
     w, h = image.size
     scale = min(size / w, size / h)
     new_w, new_h = round(w * scale), round(h * scale)
@@ -38,7 +30,6 @@ def letterbox(image: Image.Image, size: int) -> tuple[np.ndarray, float, tuple[i
 
 
 def nms(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float) -> list[int]:
-    """Plain NumPy non-maximum suppression. boxes: (N, 4) as x1, y1, x2, y2."""
     order = scores.argsort()[::-1]
     areas = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
     keep: list[int] = []
@@ -63,7 +54,6 @@ def postprocess(
     pad: tuple[int, int],
     original_size: tuple[int, int],
 ) -> list[RawDetection]:
-    """Decode a raw YOLO output tensor of shape (1, 4 + n_classes, n_anchors)."""
     preds = output[0].T  # (n_anchors, 4 + n_classes)
     class_scores = preds[:, 4:]
     class_ids = class_scores.argmax(axis=1)
@@ -92,7 +82,6 @@ def postprocess(
 
 
 class FireDetector:
-    """Loads models/best.onnx (+ metadata.json) once and runs predictions."""
 
     def __init__(self, model_path: str | Path, metadata_path: str | Path | None = None):
         self.model_path = Path(model_path)

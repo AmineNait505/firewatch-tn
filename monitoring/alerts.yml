@@ -1,0 +1,20 @@
+groups:
+  - name: firewatch
+    rules:
+      - alert: DataDrift
+        expr: firewatch_drift_detected == 1     # limits: params.yaml -> monitoring
+        labels: { severity: warning }
+        annotations:
+          summary: "Camera images changed: start the retraining flow"
+      - alert: ApiDown
+        expr: up{job="firewatch-api"} == 0
+        for: 30s
+        labels: { severity: critical }
+        annotations:
+          summary: "The FireWatch API does not answer"
+      - alert: SlowInference
+        expr: histogram_quantile(0.95, sum by (le) (rate(firewatch_inference_seconds_bucket[5m]))) > 1
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "95 % of the inferences take up to {{ $value }} s"

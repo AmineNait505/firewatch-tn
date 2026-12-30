@@ -26,7 +26,7 @@ from src.utils.paths import load_params, runtime_data_yaml
 
 MODELS_DIR = Path("models")
 REPORT_FILE = Path("reports/train_run.json")
-DEFAULT_TRACKING_URI = "sqlite:///mlflow.db"  # local DB-backed store: enables the Model Registry
+DEFAULT_TRACKING_URI = "sqlite:///mlflow.db"
 TRAIN_KEYS = (
     "epochs",
     "imgsz",
@@ -49,10 +49,7 @@ PLOTS = (
 
 
 def dataset_version() -> str:
-    """Return the DVC hash of data/raw, so each run is linked to its data version.
 
-    DATASET_VERSION overrides it when data/raw is not the DVC copy (e.g. full D-Fire on Kaggle).
-    """
     if os.getenv("DATASET_VERSION"):
         return os.environ["DATASET_VERSION"]
     dvc_file = Path("data/raw.dvc")

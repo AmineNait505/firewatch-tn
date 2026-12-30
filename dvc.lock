@@ -1,0 +1,95 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python -m src.data.prepare
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: 8365d07122b340407310362d1bb22cf5.dir
+      size: 116899026
+      nfiles: 1600
+    - path: src/data/prepare.py
+      hash: md5
+      md5: 0af00319cfd88e875f6d8d4ad92089a9
+      size: 4268
+    params:
+      params.yaml:
+        prepare:
+          val_ratio: 0.1
+          seed: 42
+    outs:
+    - path: data/processed
+      hash: md5
+      md5: a2a507edc597a65e99c1a92f14b57f0f.dir
+      size: 116899123
+      nfiles: 1250
+    - path: reports/data_stats.json
+      hash: md5
+      md5: 5d083f841b840631c736666eb5bfba91
+      size: 389
+  train:
+    cmd: python -m src.models.train
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: a2a507edc597a65e99c1a92f14b57f0f.dir
+      size: 116899123
+      nfiles: 1250
+    - path: src/models/train.py
+      hash: md5
+      md5: c48f558bddd96aee0bf9d8ad7c174d40
+      size: 4772
+    params:
+      params.yaml:
+        train:
+          model: yolov8n.pt
+          epochs: 5
+          imgsz: 320
+          batch: 16
+          patience: 15
+          device: ''
+          experiment: firewatch-yolo
+    outs:
+    - path: models/best.pt
+      hash: md5
+      md5: d5f899ac21056fec82646a6f52b1a51d
+      size: 6462122
+    - path: reports/train_run.json
+      hash: md5
+      md5: a002e3bddab659c794130d5ef86d0122
+      size: 203
+  evaluate:
+    cmd: python -m src.models.evaluate
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: a2a507edc597a65e99c1a92f14b57f0f.dir
+      size: 116899123
+      nfiles: 1250
+    - path: models/best.pt
+      hash: md5
+      md5: d5f899ac21056fec82646a6f52b1a51d
+      size: 6462122
+    - path: src/models/evaluate.py
+      hash: md5
+      md5: 019b3d6ab90b5f9b02fa6e3392fea5e1
+      size: 5629
+    params:
+      params.yaml:
+        evaluate:
+          conf: 0.4
+          iou: 0.45
+          export_half: false
+    outs:
+    - path: models/best.onnx
+      hash: md5
+      md5: ea62685e84f4d24f27f3e3cad87d3be6
+      size: 12621089
+    - path: models/metadata.json
+      hash: md5
+      md5: 91599bc57fc26b67adde668dd8db95f2
+      size: 561
+    - path: reports/metrics.json
+      hash: md5
+      md5: 9b4264ed812ddfdec2b103a02ad33229
+      size: 359

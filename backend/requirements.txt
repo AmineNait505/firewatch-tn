@@ -5,3 +5,4 @@ pydantic>=2
 numpy>=2
 pillow>=11
 onnxruntime>=1.18
+prometheus-client>=0.21

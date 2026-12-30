@@ -1,0 +1,26 @@
+{
+  "train": {
+    "images": 578,
+    "negative_images": 247,
+    "boxes": {
+      "smoke": 329,
+      "fire": 411
+    }
+  },
+  "val": {
+    "images": 64,
+    "negative_images": 28,
+    "boxes": {
+      "fire": 42,
+      "smoke": 44
+    }
+  },
+  "test": {
+    "images": 158,
+    "negative_images": 76,
+    "boxes": {
+      "fire": 93,
+      "smoke": 81
+    }
+  }
+}

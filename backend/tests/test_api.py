@@ -118,3 +118,13 @@ def test_visualize_returns_png(client_with_model):
     assert response.headers["content-type"] == "image/png"
     assert response.headers["x-num-detections"] == "1"
     Image.open(io.BytesIO(response.content)).verify()
+
+
+def test_phone_photo_rotation_is_applied(client_with_model):
+    exif = Image.Exif()
+    exif[0x0112] = 6  # stored in landscape, must be displayed in portrait
+    buffer = io.BytesIO()
+    Image.new("RGB", (200, 150)).save(buffer, format="JPEG", exif=exif)
+    files = {"file": ("phone.jpg", buffer.getvalue(), "image/jpeg")}
+    body = client_with_model.post("/predict", files=files).json()
+    assert (body["image_width"], body["image_height"]) == (150, 200)
